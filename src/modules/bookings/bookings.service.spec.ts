@@ -14,6 +14,7 @@ import type { SessionUser } from '@/modules/auth/auth.config';
 import type { AvailabilityService } from '@/modules/availability/availability.service';
 import type { NotificationsService } from '@/modules/notifications/notifications.service';
 import type { BookingsRepository } from './bookings.repository';
+import { BOOKING_MESSAGES } from './bookings.constants';
 import { BookingsService } from './bookings.service';
 import { OffsetPaginationDto } from '@/common/pagination/offset-pagination.dto';
 
@@ -44,6 +45,8 @@ function makeAppointment(overrides: Partial<Appointment> = {}): Appointment {
     cancelledAt: null,
     chatRoomId: null,
     jitsiRoomName: null,
+    rescheduledOnce: false,
+    originalStartTime: null,
     state: 'PENDING_PAYMENT',
     createdAt: new Date('2026-09-12T00:00:00.000Z'),
     modifiedAt: new Date('2026-09-12T00:00:00.000Z'),
@@ -674,7 +677,12 @@ describe('BookingsService', () => {
     const newStart = new Date('2026-09-21T03:00:00.000Z');
     const newEnd = new Date('2026-09-21T04:00:00.000Z');
 
+    afterEach(() => {
+      jest.useRealTimers();
+    });
     beforeEach(() => {
+      // Well ahead of the booking, so the notice rule is met.
+      jest.useFakeTimers().setSystemTime(new Date('2026-09-12T00:00:00.000Z'));
       availability.findReplacementSlotAt.mockResolvedValue({
         startTime: newStart,
         endTime: newEnd,
@@ -816,6 +824,115 @@ describe('BookingsService', () => {
           startTime: newStart.toISOString(),
         }),
       ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  describe('the terms on moving a booking', () => {
+    const newStart = new Date('2026-09-21T03:00:00.000Z');
+    const move = (startTime = newStart) =>
+      service.reschedule(advisee, bookingId, {
+        startTime: startTime.toISOString(),
+      });
+    const range = { from: '2026-09-21', to: '2026-10-30' };
+    let replacement: Partial<Appointment> | undefined;
+
+    function given(overrides: Partial<Appointment>, now: string) {
+      jest.useFakeTimers().setSystemTime(new Date(now));
+      const original = makeAppointment({ state: 'BOOKED', ...overrides });
+      repository.findForAdvisee.mockResolvedValue(original);
+      repository.findForParticipant.mockResolvedValue(original);
+      repository.rescheduleWithSchedulingLock.mockImplementation(
+        async (_advisorId, _bookingId, _states, _cancellation, values) => {
+          replacement = await values(original);
+          return makeAppointment(replacement);
+        },
+      );
+      availability.findReplacementSlotAt.mockResolvedValue({
+        startTime: newStart,
+        endTime: new Date('2026-09-21T04:00:00.000Z'),
+      });
+    }
+
+    beforeEach(() => {
+      replacement = undefined;
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it.each([
+      [
+        'it was already moved once',
+        { rescheduledOnce: true },
+        '2026-09-12T00:00:00.000Z',
+        BOOKING_MESSAGES.alreadyRescheduled,
+      ],
+      [
+        'it starts in under 12 hours',
+        {},
+        '2026-09-19T15:01:00.000Z',
+        BOOKING_MESSAGES.rescheduleTooLate,
+      ],
+    ])(
+      'refuses a move when %s, and offers no slots',
+      async (_why, overrides, now, message) => {
+        given(overrides, now);
+        await expect(move()).rejects.toThrow(new ConflictException(message));
+        await expect(
+          service.findRescheduleSlots(advisee, bookingId, range),
+        ).rejects.toThrow(new ConflictException(message));
+        expect(repository.rescheduleWithSchedulingLock).not.toHaveBeenCalled();
+      },
+    );
+
+    it('refuses a new time more than 30 days after the original date', async () => {
+      given(
+        { originalStartTime: new Date('2026-08-20T03:00:00.000Z') },
+        '2026-09-12T00:00:00.000Z',
+      );
+      await expect(move()).rejects.toThrow(
+        new BadRequestException(BOOKING_MESSAGES.rescheduleTooFar),
+      );
+      expect(repository.rescheduleWithSchedulingLock).not.toHaveBeenCalled();
+    });
+
+    it('offers only the slots inside those 30 days', async () => {
+      given({}, '2026-09-12T00:00:00.000Z');
+      const inside = { startTime: new Date('2026-10-20T03:00:00.000Z') };
+      const outside = { startTime: new Date('2026-10-20T03:30:00.000Z') };
+      availability.findRescheduleSlots.mockResolvedValue([inside, outside]);
+      await expect(
+        service.findRescheduleSlots(advisee, bookingId, range),
+      ).resolves.toEqual([inside]);
+    });
+
+    it('marks the replacement as moved, keeping the date first booked', async () => {
+      given({}, '2026-09-12T00:00:00.000Z');
+      await move();
+      expect(replacement).toMatchObject({
+        rescheduledOnce: true,
+        originalStartTime: startTime,
+      });
+    });
+
+    it('lets an Advisor no-show be moved again without using up the one move', async () => {
+      given({ rescheduledOnce: true }, '2026-09-20T03:16:00.000Z');
+      await move();
+      expect(replacement).toMatchObject({ rescheduledOnce: true });
+
+      given({}, '2026-09-20T03:16:00.000Z');
+      await move();
+      expect(replacement).toMatchObject({ rescheduledOnce: false });
+    });
+
+    it('tells the Advisee their options, and the Advisor none', async () => {
+      given({}, '2026-09-12T00:00:00.000Z');
+      await expect(service.findOne(advisee, bookingId)).resolves.toMatchObject({
+        adviseeOptions: { canReschedule: true, refundShare: 1 },
+      });
+      await expect(service.findOne(advisor, bookingId)).resolves.toMatchObject({
+        adviseeOptions: null,
+      });
     });
   });
 

@@ -807,6 +807,26 @@ the original's `state` and `serviceId`; it is not a fresh `PENDING_PAYMENT` row,
 paid appointment must not ask the Advisee to pay twice. Refunding a reschedule that crosses a
 payment boundary is the payment module's decision, not booking's.
 
+**The Advisee's limits (section 6 of the terms).** The rules live in
+`src/modules/bookings/booking-policy.ts`.
+
+- A booking is rescheduled once. `reschedule` and `reschedule-slots` return `409` for a booking
+  already moved, or one that starts in under 12 hours.
+- The new time is at most 30 days (30 x 24 hours) after the start first booked. A later time returns
+  `400`, and `reschedule-slots` does not offer it.
+- An Advisor is a no-show when a `BOOKED` appointment is more than 15 minutes past its start and was
+  never started; that is the only record of attendance. The Advisee may then cancel for the full fee,
+  or reschedule without the once-only and 12-hour rules, and that move does not use up their one.
+- `GET /api/v1/bookings/:bookingId` returns `adviseeOptions` to the Advisee (`null` to the Advisor):
+  `canReschedule`, `rescheduleRefusal`, `latestRescheduleStart`, `canCancel`, and `refundShare`.
+  Clients read these rather than recomputing the rules.
+- `refundShare` is `1` with 24 hours or more to go, `0.5` under 24 hours up to the start, `0` after
+  it, and `1` for an Advisor no-show. It is `null` when nothing was paid. Computing the amount,
+  deducting the provider fee, and moving money belong to the refund work
+  (`adviseeRefundShare` is the function to reuse).
+- An Advisor's own cancellation: the published terms give the Advisee the full fee back. The team has
+  yet to confirm this for the API.
+
 **The payment seam.** `BookingsModule` exports `BookingsService`, and
 `BookingsService.confirmPayment(bookingId)` owns `PENDING_PAYMENT` → `BOOKED`. The payment webhook
 calls that method in process; it never writes `service_appointments.state` itself, and booking
