@@ -24,6 +24,7 @@ import type { PaginatedResult } from '@/common/pagination/offset-pagination.dto'
 import type { SessionUser } from '@/modules/auth/auth.config';
 import { BOOKING_MESSAGES } from './bookings.constants';
 import { BookingsService } from './bookings.service';
+import { BookingDetailResponseDto } from './dtos/booking-detail-response.dto';
 import { BookingResponseDto } from './dtos/booking-response.dto';
 import { CreateBookingDto } from './dtos/create-booking.dto';
 import { MeetingResponseDto } from './dtos/meeting-response.dto';
@@ -55,11 +56,11 @@ export class BookingsController {
     return this.bookings.findMine(user, query);
   }
   @Get(':bookingId')
-  @ApiGetOne(BookingResponseDto, { name: 'Booking' })
+  @ApiGetOne(BookingDetailResponseDto, { name: 'Booking' })
   findOne(
     @CurrentUser() user: SessionUser,
     @Param('bookingId', ParseUUIDPipe) bookingId: string,
-  ): Promise<BookingResponseDto> {
+  ): Promise<BookingDetailResponseDto> {
     return this.bookings.findOne(user, bookingId);
   }
   @Post(':bookingId/meeting')

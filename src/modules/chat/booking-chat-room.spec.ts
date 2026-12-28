@@ -29,6 +29,8 @@ function appointment(overrides: Partial<Appointment> = {}): Appointment {
     cancelledAt: null,
     chatRoomId: null,
     jitsiRoomName: null,
+    rescheduledOnce: false,
+    originalStartTime: null,
     state: 'PENDING_PAYMENT',
     createdAt,
     modifiedAt: createdAt,

@@ -1,0 +1,2 @@
+ALTER TABLE "service_appointments" ADD COLUMN "rescheduled_once" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "service_appointments" ADD COLUMN "original_start_time" timestamp with time zone;

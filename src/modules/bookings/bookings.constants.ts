@@ -12,6 +12,12 @@ export const BOOKING_MESSAGES = {
   completed: 'Booking completed',
   noShowRecorded: 'Booking marked as a no-show',
   noShowTooEarly: 'A no-show cannot be recorded before the appointment starts',
+  alreadyRescheduled: 'A booking can be rescheduled only once',
+  rescheduleTooLate:
+    'A booking can be rescheduled only at least 12 hours before it starts',
+  rescheduleTooFar:
+    'The new time must be within 30 days of the original booking date',
+  notReschedulable: 'This booking can no longer be changed',
   meetingOpened: 'Meeting room ready',
   meetingUnavailable: 'Only a paid booking has a meeting room',
   meetingNotOpen: 'The meeting room opens 10 minutes before the appointment',

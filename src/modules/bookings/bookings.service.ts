@@ -19,6 +19,12 @@ import { AvailabilityService } from '@/modules/availability/availability.service
 import type { SessionUser } from '@/modules/auth/auth.config';
 import { NotificationsService } from '@/modules/notifications/notifications.service';
 import {
+  adviseeOptions,
+  isAdvisorLate,
+  latestRescheduleStart,
+  rescheduleRefusal,
+} from './booking-policy';
+import {
   ALLOWED_SOURCE_STATES,
   canTransition,
   reopensAvailability,
@@ -39,6 +45,7 @@ import {
   AdvisorBookingResponseDto,
 } from './dtos/advisor-booking-response.dto';
 import { AdvisorBookingDetailResponseDto } from './dtos/advisor-booking-detail-response.dto';
+import { BookingDetailResponseDto } from './dtos/booking-detail-response.dto';
 import { BookingResponseDto } from './dtos/booking-response.dto';
 import { CreateBookingDto } from './dtos/create-booking.dto';
 import { MeetingResponseDto } from './dtos/meeting-response.dto';
@@ -113,13 +120,18 @@ export class BookingsService {
   async findOne(
     user: SessionUser,
     bookingId: string,
-  ): Promise<BookingResponseDto> {
+  ): Promise<BookingDetailResponseDto> {
     const appointment = await this.repository.findForParticipant(
       bookingId,
       user.id,
     );
     if (!appointment) throw new NotFoundException(BOOKING_MESSAGES.notFound);
-    return new BookingResponseDto(appointment);
+    return new BookingDetailResponseDto(
+      appointment,
+      appointment.adviseeId === user.id
+        ? adviseeOptions(appointment, new Date())
+        : null,
+    );
   }
 
   /**
@@ -291,12 +303,15 @@ export class BookingsService {
     if (!original) throw new NotFoundException(BOOKING_MESSAGES.notFound);
     if (!canTransition(original.state, 'CANCELLED'))
       throw this.invalidTransition('CANCELLED');
+    this.assertMayReschedule(original);
     const cancellation = await this.cancellationValues(original, user.id);
-    return this.availability.findRescheduleSlots(
+    const slots = await this.availability.findRescheduleSlots(
       original,
       query,
       cancellation.blocksAvailability === false,
     );
+    const latest = latestRescheduleStart(original);
+    return slots.filter((slot) => slot.startTime <= latest);
   }
 
   /**
@@ -313,6 +328,12 @@ export class BookingsService {
     const original = await this.repository.findForAdvisee(bookingId, user.id);
     if (!original) throw new NotFoundException(BOOKING_MESSAGES.notFound);
     const startTime = this.parseStartTime(dto.startTime);
+    // A booking already cancelled or under way is refused by the transaction below.
+    if (canTransition(original.state, 'CANCELLED')) {
+      this.assertMayReschedule(original);
+      if (startTime > latestRescheduleStart(original))
+        throw new BadRequestException(BOOKING_MESSAGES.rescheduleTooFar);
+    }
     const cancellation = await this.cancellationValues(original, user.id);
     const replacement = await this.claimSlot(() =>
       this.repository.rescheduleWithSchedulingLock(
@@ -329,6 +350,10 @@ export class BookingsService {
             releaseOriginal: cancellation.blocksAvailability === false,
           })),
           state: current.state,
+          // A move the Advisor's no-show forced does not use up the Advisee's one.
+          rescheduledOnce:
+            current.rescheduledOnce || !isAdvisorLate(current, new Date()),
+          originalStartTime: current.originalStartTime ?? current.startTime,
           chatRoomId: current.chatRoomId,
         }),
       ),
@@ -578,6 +603,11 @@ export class BookingsService {
         slot.endTime.getTime() + global.bufferMinutes * 60000,
       ),
     };
+  }
+
+  private assertMayReschedule(appointment: Appointment): void {
+    const refusal = rescheduleRefusal(appointment, new Date());
+    if (refusal) throw new ConflictException(refusal);
   }
 
   private parseStartTime(value: string): Date {

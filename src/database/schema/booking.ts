@@ -60,6 +60,11 @@ export const serviceAppointments = pgTable(
     unavailableUntil: timestamp('unavailable_until', {
       withTimezone: true,
     }).notNull(),
+    // The terms allow one reschedule. A replacement made because the Advisor did not show
+    // does not use it up, so it copies this from the booking it replaces.
+    rescheduledOnce: boolean('rescheduled_once').notNull().default(false),
+    // The start first booked, on a replacement; the 30-day limit counts from it.
+    originalStartTime: timestamp('original_start_time', { withTimezone: true }),
     // A cancellation reopens the time only when it still satisfies the minimum-notice rule.
     blocksAvailability: boolean('blocks_availability').notNull().default(true),
     cancelledByUserId: uuid('cancelled_by_user_id').references(() => user.id),
