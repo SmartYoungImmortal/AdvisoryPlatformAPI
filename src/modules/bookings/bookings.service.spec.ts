@@ -364,7 +364,9 @@ describe('BookingsService', () => {
       );
     });
     it('scopes the Advisee list to the session user', async () => {
-      repository.findManyForAdvisee.mockResolvedValue([makeAppointment()]);
+      repository.findManyForAdvisee.mockResolvedValue([
+        { ...makeAppointment(), serviceName: 'Tax', serviceImageKey: null },
+      ]);
       repository.countForAdvisee.mockResolvedValue(1);
 
       const page = await service.findMine(advisee, new OffsetPaginationDto());
@@ -374,6 +376,28 @@ describe('BookingsService', () => {
         advisee.id,
         expect.anything(),
       );
+    });
+
+    it('names the booked service and presigns its photograph for the Advisee', async () => {
+      repository.findManyForAdvisee.mockResolvedValue([
+        {
+          ...makeAppointment(),
+          serviceName: 'Tax consultation',
+          serviceImageKey: 'services/a.jpg',
+        },
+      ]);
+      repository.countForAdvisee.mockResolvedValue(1);
+      storage.createDownloadUrl.mockResolvedValue('https://files.test/a.jpg');
+
+      const page = await service.findMine(advisee, new OffsetPaginationDto());
+
+      expect(page.items[0]).toEqual(
+        expect.objectContaining({
+          serviceName: 'Tax consultation',
+          serviceImageUrl: 'https://files.test/a.jpg',
+        }),
+      );
+      expect(page.items[0]).not.toHaveProperty('serviceImageKey');
     });
 
     it('scopes the Advisor list to the session user', async () => {
