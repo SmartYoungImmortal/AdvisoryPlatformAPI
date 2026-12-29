@@ -8,6 +8,7 @@ import { CaseContextRepository } from './case-context.repository';
 import { CaseContextService } from './case-context.service';
 import { OffPlatformFlagsRepository } from './off-platform-flags.repository';
 import { OffPlatformFlagsService } from './off-platform-flags.service';
+import { OffPlatformScanner } from './off-platform-scanner.service';
 import { ReportsController } from './reports.controller';
 import { ReportsService } from './reports.service';
 import { UserReportsRepository } from './user-reports.repository';
@@ -36,6 +37,8 @@ import { UserReportsRepository } from './user-reports.repository';
     OffPlatformFlagsRepository,
     CaseContextRepository,
     AdminProfilesRepository,
+    OffPlatformScanner,
   ],
+  exports: [OffPlatformScanner],
 })
 export class SafetyModule {}

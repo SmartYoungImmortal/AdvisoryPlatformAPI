@@ -12,6 +12,7 @@ import {
   paginate,
   type PaginatedResult,
 } from '@/common/pagination/offset-pagination.dto';
+import { OffPlatformScanner } from '@/modules/safety/off-platform-scanner.service';
 import { CHAT_MESSAGES } from './chat.constants';
 import { ChatRepository } from './chat.repository';
 import { ChatMessageResponseDto } from './dtos/chat-message-response.dto';
@@ -21,7 +22,10 @@ import { ChatRoomResponseDto } from './dtos/chat-room-response.dto';
 
 @Injectable()
 export class ChatService {
-  constructor(private readonly chatRepository: ChatRepository) {}
+  constructor(
+    private readonly chatRepository: ChatRepository,
+    private readonly offPlatformScanner: OffPlatformScanner,
+  ) {}
 
   async findRooms(
     memberUserId: string,
@@ -88,6 +92,9 @@ export class ChatService {
     if (!created) {
       throw new NotFoundException(CHAT_MESSAGES.roomNotFound);
     }
+
+    // Deliberately not awaited: delivery never waits on the scan, which never throws.
+    void this.offPlatformScanner.scan(created.id, created.message);
 
     return new ChatMessageResponseDto(created);
   }

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { StorageModule } from '@/common/storage/storage.module';
 import { NotificationsModule } from '@/modules/notifications/notifications.module';
+import { SafetyModule } from '@/modules/safety/safety.module';
 import { ChatMessageNotifier } from './chat-message-notifier';
 import { ChatController } from './chat.controller';
 import { ChatFilesController } from './chat-files.controller';
@@ -11,7 +12,7 @@ import { ChatService } from './chat.service';
 import { ChatSocketSessionService } from './chat-socket-session.service';
 
 @Module({
-  imports: [StorageModule, NotificationsModule],
+  imports: [StorageModule, NotificationsModule, SafetyModule],
   controllers: [ChatController, ChatFilesController],
   providers: [
     ChatFilesService,
