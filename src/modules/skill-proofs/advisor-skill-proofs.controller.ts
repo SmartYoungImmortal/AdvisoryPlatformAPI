@@ -2,18 +2,28 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
   Post,
   Query,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiBody, ApiConsumes, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBody,
+  ApiConflictResponse,
+  ApiConsumes,
+  ApiTags,
+} from '@nestjs/swagger';
 import { UserHasPermission } from '@thallesp/nestjs-better-auth';
 import { memoryStorage } from 'multer';
 import {
   ApiCreate,
   ApiGetPaginated,
+  ApiUpdate,
 } from '@/common/decorators/api-docs.decorator';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import { ResponseMessage } from '@/common/decorators/response-message.decorator';
@@ -84,5 +94,18 @@ export class AdvisorSkillProofsController {
     @UploadedFile() file: Express.Multer.File | undefined,
   ): Promise<OwnSkillProofResponseDto> {
     return this.skillProofs.submit(user, dto, file);
+  }
+
+  @UserHasPermission({ permission: { skillProof: ['submitSelf'] } })
+  @Post(':proofId/withdraw')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage(SKILL_PROOF_MESSAGES.withdrawn)
+  @ApiUpdate(OwnSkillProofResponseDto, { name: 'Skill proof' })
+  @ApiConflictResponse({ description: SKILL_PROOF_MESSAGES.cannotWithdraw })
+  withdraw(
+    @CurrentUser() user: SessionUser,
+    @Param('proofId', ParseUUIDPipe) proofId: string,
+  ): Promise<OwnSkillProofResponseDto> {
+    return this.skillProofs.withdraw(user, proofId);
   }
 }

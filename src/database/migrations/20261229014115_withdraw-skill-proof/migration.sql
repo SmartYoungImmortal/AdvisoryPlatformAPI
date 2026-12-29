@@ -1,0 +1,1 @@
+ALTER TYPE "skill_proof_review_status" ADD VALUE 'WITHDRAWN';

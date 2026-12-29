@@ -25,6 +25,7 @@ export const skillProofReviewStatusEnum = pgEnum('skill_proof_review_status', [
   'PENDING',
   'APPROVED',
   'REJECTED',
+  'WITHDRAWN',
 ]);
 
 export const advisorProfiles = pgTable(

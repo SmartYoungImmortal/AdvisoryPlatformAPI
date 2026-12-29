@@ -161,6 +161,67 @@ export class SkillProofsRepository extends EntityRepository<
   }
 
   /**
+   * Withdraws a document that is still pending or approved, and keeps the skill claim
+   * in step. An approved document is how the skill is held, so withdrawing it removes
+   * the skill and every live document for it. A pending one removes the claim only when
+   * no other document still backs it. `undefined` means the status allows neither.
+   */
+  withdraw(proofId: string): Promise<OwnSkillProofRow | undefined> {
+    return this.db.transaction(async (tx) => {
+      // Locked, so an admin cannot decide it between this read and the writes below.
+      const [proof] = await tx
+        .select({
+          advisorId: skillProofDocuments.advisorId,
+          skillId: skillProofDocuments.skillId,
+          reviewStatus: skillProofDocuments.reviewStatus,
+        })
+        .from(skillProofDocuments)
+        .where(eq(skillProofDocuments.id, proofId))
+        .for('update');
+      if (
+        proof?.reviewStatus !== 'PENDING' &&
+        proof?.reviewStatus !== 'APPROVED'
+      ) {
+        return undefined;
+      }
+      const sameSkill = and(
+        eq(skillProofDocuments.advisorId, proof.advisorId),
+        eq(skillProofDocuments.skillId, proof.skillId),
+        inArray(skillProofDocuments.reviewStatus, ['PENDING', 'APPROVED']),
+      );
+      await tx
+        .update(skillProofDocuments)
+        .set({ reviewStatus: 'WITHDRAWN' })
+        .where(
+          proof.reviewStatus === 'APPROVED'
+            ? sameSkill
+            : eq(skillProofDocuments.id, proofId),
+        );
+      const [backing] = await tx
+        .select({ id: skillProofDocuments.id })
+        .from(skillProofDocuments)
+        .where(sameSkill)
+        .limit(1);
+      if (!backing) {
+        await tx
+          .delete(advisorSkills)
+          .where(
+            and(
+              eq(advisorSkills.advisorId, proof.advisorId),
+              eq(advisorSkills.skillId, proof.skillId),
+            ),
+          );
+      }
+      const [row] = await tx
+        .select(ownColumns())
+        .from(skillProofDocuments)
+        .innerJoin(skills, eq(skills.id, skillProofDocuments.skillId))
+        .where(eq(skillProofDocuments.id, proofId));
+      return row;
+    });
+  }
+
+  /**
    * Applies a review only while the document is still in a status that accepts one, so
    * two admins clicking approve at the same moment cannot both win and no review needs
    * a read-then-write lock. `false` means the row is gone or somebody reviewed first;
