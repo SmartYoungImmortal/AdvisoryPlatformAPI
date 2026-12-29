@@ -133,6 +133,12 @@ export class SkillProofsRepository extends EntityRepository<
     originalFileName: string;
   }): Promise<OwnSkillProofRow> {
     return this.db.transaction(async (tx) => {
+      // Same lock as `withdraw`, so a claim is not removed under a new document.
+      await tx
+        .select({ userId: advisorProfiles.userId })
+        .from(advisorProfiles)
+        .where(eq(advisorProfiles.userId, document.advisorId))
+        .for('update');
       await tx
         .insert(advisorSkills)
         .values({ advisorId: document.advisorId, skillId: document.skillId })
@@ -166,8 +172,18 @@ export class SkillProofsRepository extends EntityRepository<
    * the skill and every live document for it. A pending one removes the claim only when
    * no other document still backs it. `undefined` means the status allows neither.
    */
-  withdraw(proofId: string): Promise<OwnSkillProofRow | undefined> {
+  withdraw(
+    advisorId: string,
+    proofId: string,
+  ): Promise<OwnSkillProofRow | undefined> {
     return this.db.transaction(async (tx) => {
+      // One claim change at a time per Advisor: two withdrawals running together would
+      // each see the other's document as still backing the skill, and both keep it.
+      await tx
+        .select({ userId: advisorProfiles.userId })
+        .from(advisorProfiles)
+        .where(eq(advisorProfiles.userId, advisorId))
+        .for('update');
       // Locked, so an admin cannot decide it between this read and the writes below.
       const [proof] = await tx
         .select({

@@ -473,7 +473,7 @@ describe('SkillProofsService', () => {
 
       const result = await service.withdraw(advisor, proofId);
 
-      expect(repository.withdraw).toHaveBeenCalledWith(proofId);
+      expect(repository.withdraw).toHaveBeenCalledWith(advisor.id, proofId);
       expect(result.reviewStatus).toBe('WITHDRAWN');
     });
 

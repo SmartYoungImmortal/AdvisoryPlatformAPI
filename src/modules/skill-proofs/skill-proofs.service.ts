@@ -170,7 +170,7 @@ export class SkillProofsService {
     if (!current || current.advisorId !== user.id) {
       throw new NotFoundException(SKILL_PROOF_MESSAGES.notFound);
     }
-    const row = await this.repository.withdraw(proofId);
+    const row = await this.repository.withdraw(user.id, proofId);
     if (!row) {
       throw new ConflictException(SKILL_PROOF_MESSAGES.cannotWithdraw);
     }

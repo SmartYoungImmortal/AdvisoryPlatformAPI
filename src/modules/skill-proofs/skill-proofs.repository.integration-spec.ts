@@ -189,11 +189,13 @@ describe('SkillProofsRepository (integration)', () => {
       file(applicantId, skillId),
     );
 
-    await repository.withdraw(first.id);
+    await repository.withdraw(applicantId, first.id);
     await expect(claims(skillId)).resolves.toBe(1);
-    await repository.withdraw(second.id);
+    await repository.withdraw(applicantId, second.id);
     await expect(claims(skillId)).resolves.toBe(0);
-    await expect(repository.withdraw(second.id)).resolves.toBeUndefined();
+    await expect(
+      repository.withdraw(applicantId, second.id),
+    ).resolves.toBeUndefined();
   });
 
   it('removes the skill and its live documents when an approved one is withdrawn', async () => {
@@ -211,11 +213,26 @@ describe('SkillProofsRepository (integration)', () => {
       reviewedAt: new Date(),
     });
 
-    await repository.withdraw(approved.id);
+    await repository.withdraw(applicantId, approved.id);
 
     await expect(claims(skillId)).resolves.toBe(0);
     await expect(repository.findById(waiting.id)).resolves.toMatchObject({
       reviewStatus: 'WITHDRAWN',
     });
+  });
+
+  it('drops the claim when its last two documents are withdrawn together', async () => {
+    const skillId = await newSkill();
+    const first = await repository.createForAdvisor(file(applicantId, skillId));
+    const second = await repository.createForAdvisor(
+      file(applicantId, skillId),
+    );
+
+    await Promise.all([
+      repository.withdraw(applicantId, first.id),
+      repository.withdraw(applicantId, second.id),
+    ]);
+
+    await expect(claims(skillId)).resolves.toBe(0);
   });
 });
