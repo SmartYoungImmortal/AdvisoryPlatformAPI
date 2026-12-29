@@ -133,6 +133,12 @@ export class SkillProofsRepository extends EntityRepository<
     originalFileName: string;
   }): Promise<OwnSkillProofRow> {
     return this.db.transaction(async (tx) => {
+      // Same lock as `withdraw`, so a claim is not removed under a new document.
+      await tx
+        .select({ userId: advisorProfiles.userId })
+        .from(advisorProfiles)
+        .where(eq(advisorProfiles.userId, document.advisorId))
+        .for('update');
       await tx
         .insert(advisorSkills)
         .values({ advisorId: document.advisorId, skillId: document.skillId })
@@ -158,6 +164,77 @@ export class SkillProofsRepository extends EntityRepository<
       .innerJoin(skills, eq(skills.id, skillProofDocuments.skillId))
       .where(eq(skillProofDocuments.advisorId, advisorId));
     return row?.value ?? 0;
+  }
+
+  /**
+   * Withdraws a document that is still pending or approved, and keeps the skill claim
+   * in step. An approved document is how the skill is held, so withdrawing it removes
+   * the skill and every live document for it. A pending one removes the claim only when
+   * no other document still backs it. `undefined` means the status allows neither.
+   */
+  withdraw(
+    advisorId: string,
+    proofId: string,
+  ): Promise<OwnSkillProofRow | undefined> {
+    return this.db.transaction(async (tx) => {
+      // One claim change at a time per Advisor: two withdrawals running together would
+      // each see the other's document as still backing the skill, and both keep it.
+      await tx
+        .select({ userId: advisorProfiles.userId })
+        .from(advisorProfiles)
+        .where(eq(advisorProfiles.userId, advisorId))
+        .for('update');
+      // Locked, so an admin cannot decide it between this read and the writes below.
+      const [proof] = await tx
+        .select({
+          advisorId: skillProofDocuments.advisorId,
+          skillId: skillProofDocuments.skillId,
+          reviewStatus: skillProofDocuments.reviewStatus,
+        })
+        .from(skillProofDocuments)
+        .where(eq(skillProofDocuments.id, proofId))
+        .for('update');
+      if (
+        proof?.reviewStatus !== 'PENDING' &&
+        proof?.reviewStatus !== 'APPROVED'
+      ) {
+        return undefined;
+      }
+      const sameSkill = and(
+        eq(skillProofDocuments.advisorId, proof.advisorId),
+        eq(skillProofDocuments.skillId, proof.skillId),
+        inArray(skillProofDocuments.reviewStatus, ['PENDING', 'APPROVED']),
+      );
+      await tx
+        .update(skillProofDocuments)
+        .set({ reviewStatus: 'WITHDRAWN' })
+        .where(
+          proof.reviewStatus === 'APPROVED'
+            ? sameSkill
+            : eq(skillProofDocuments.id, proofId),
+        );
+      const [backing] = await tx
+        .select({ id: skillProofDocuments.id })
+        .from(skillProofDocuments)
+        .where(sameSkill)
+        .limit(1);
+      if (!backing) {
+        await tx
+          .delete(advisorSkills)
+          .where(
+            and(
+              eq(advisorSkills.advisorId, proof.advisorId),
+              eq(advisorSkills.skillId, proof.skillId),
+            ),
+          );
+      }
+      const [row] = await tx
+        .select(ownColumns())
+        .from(skillProofDocuments)
+        .innerJoin(skills, eq(skills.id, skillProofDocuments.skillId))
+        .where(eq(skillProofDocuments.id, proofId));
+      return row;
+    });
   }
 
   /**

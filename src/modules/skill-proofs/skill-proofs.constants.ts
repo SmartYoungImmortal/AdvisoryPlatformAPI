@@ -29,6 +29,9 @@ export const SKILL_PROOF_MESSAGES = {
   approved: 'Skill proof approved',
   rejected: 'Skill proof rejected',
   alreadyReviewed: 'Skill proof has already been reviewed',
+  withdrawnByAdvisor: 'The advisor withdrew this skill proof',
+  withdrawn: 'Skill proof withdrawn',
+  cannotWithdraw: 'Only a pending or approved skill proof can be withdrawn',
   submitted: 'Skill proof submitted for review',
   applicationRequired:
     'Apply to become an advisor before submitting a skill proof',

@@ -95,6 +95,7 @@ describe('SkillProofsService', () => {
       | 'applicationExists'
       | 'skillExists'
       | 'createForAdvisor'
+      | 'withdraw'
     >
   >;
   let storage: jest.Mocked<
@@ -118,6 +119,7 @@ describe('SkillProofsService', () => {
       applicationExists: jest.fn().mockResolvedValue(true),
       skillExists: jest.fn().mockResolvedValue(true),
       createForAdvisor: jest.fn(),
+      withdraw: jest.fn(),
     };
     storage = {
       putObject: jest.fn().mockResolvedValue(undefined),
@@ -457,6 +459,53 @@ describe('SkillProofsService', () => {
         'The certificate has expired',
       );
       expect(Object.keys(result.items[0])).not.toContain('reviewedByAdminId');
+    });
+  });
+
+  describe('withdraw', () => {
+    it('withdraws the Advisor’s own document', async () => {
+      repository.findById.mockResolvedValue(
+        document({ reviewStatus: 'PENDING' }),
+      );
+      repository.withdraw.mockResolvedValue(
+        ownRow({ reviewStatus: 'WITHDRAWN' }),
+      );
+
+      const result = await service.withdraw(advisor, proofId);
+
+      expect(repository.withdraw).toHaveBeenCalledWith(advisor.id, proofId);
+      expect(result.reviewStatus).toBe('WITHDRAWN');
+    });
+
+    it('404s on somebody else’s document without touching it', async () => {
+      repository.findById.mockResolvedValue(document({ advisorId: admin.id }));
+
+      await expect(service.withdraw(advisor, proofId)).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(repository.withdraw).not.toHaveBeenCalled();
+    });
+
+    it('409s on a document that can no longer be withdrawn', async () => {
+      repository.findById.mockResolvedValue(
+        document({ reviewStatus: 'REJECTED' }),
+      );
+      repository.withdraw.mockResolvedValue(undefined);
+
+      await expect(service.withdraw(advisor, proofId)).rejects.toThrow(
+        new ConflictException(SKILL_PROOF_MESSAGES.cannotWithdraw),
+      );
+    });
+
+    it('tells an admin deciding a withdrawn document that it was withdrawn', async () => {
+      repository.review.mockResolvedValue(false);
+      repository.findById.mockResolvedValue(
+        document({ reviewStatus: 'WITHDRAWN' }),
+      );
+
+      await expect(service.approve(admin, proofId)).rejects.toThrow(
+        new ConflictException(SKILL_PROOF_MESSAGES.withdrawnByAdvisor),
+      );
     });
   });
 });

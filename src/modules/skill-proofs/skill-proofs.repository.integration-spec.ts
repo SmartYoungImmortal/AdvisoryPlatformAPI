@@ -173,4 +173,66 @@ describe('SkillProofsRepository (integration)', () => {
       repository.review(proof.id, DECIDABLE_SKILL_PROOF_STATUSES, ruling),
     ).resolves.toBe(false);
   });
+
+  async function claims(skillId: string): Promise<number> {
+    const rows = await db
+      .select()
+      .from(advisorSkills)
+      .where(eq(advisorSkills.skillId, skillId));
+    return rows.length;
+  }
+
+  it('keeps the claim while another document backs it, then drops it', async () => {
+    const skillId = await newSkill();
+    const first = await repository.createForAdvisor(file(applicantId, skillId));
+    const second = await repository.createForAdvisor(
+      file(applicantId, skillId),
+    );
+
+    await repository.withdraw(applicantId, first.id);
+    await expect(claims(skillId)).resolves.toBe(1);
+    await repository.withdraw(applicantId, second.id);
+    await expect(claims(skillId)).resolves.toBe(0);
+    await expect(
+      repository.withdraw(applicantId, second.id),
+    ).resolves.toBeUndefined();
+  });
+
+  it('removes the skill and its live documents when an approved one is withdrawn', async () => {
+    const skillId = await newSkill();
+    const approved = await repository.createForAdvisor(
+      file(applicantId, skillId),
+    );
+    const waiting = await repository.createForAdvisor(
+      file(applicantId, skillId),
+    );
+    await repository.review(approved.id, DECIDABLE_SKILL_PROOF_STATUSES, {
+      reviewStatus: 'APPROVED',
+      rejectionReason: null,
+      reviewedByAdminId: adminId,
+      reviewedAt: new Date(),
+    });
+
+    await repository.withdraw(applicantId, approved.id);
+
+    await expect(claims(skillId)).resolves.toBe(0);
+    await expect(repository.findById(waiting.id)).resolves.toMatchObject({
+      reviewStatus: 'WITHDRAWN',
+    });
+  });
+
+  it('drops the claim when its last two documents are withdrawn together', async () => {
+    const skillId = await newSkill();
+    const first = await repository.createForAdvisor(file(applicantId, skillId));
+    const second = await repository.createForAdvisor(
+      file(applicantId, skillId),
+    );
+
+    await Promise.all([
+      repository.withdraw(applicantId, first.id),
+      repository.withdraw(applicantId, second.id),
+    ]);
+
+    await expect(claims(skillId)).resolves.toBe(0);
+  });
 });

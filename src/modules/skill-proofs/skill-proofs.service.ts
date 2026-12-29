@@ -157,6 +157,26 @@ export class SkillProofsService {
     );
   }
 
+  /**
+   * The Advisor takes a document back. A pending one leaves the queue; withdrawing an
+   * approved one removes that skill from their profile.
+   */
+  async withdraw(
+    user: SessionUser,
+    proofId: string,
+  ): Promise<OwnSkillProofResponseDto> {
+    const current = await this.repository.findById(proofId);
+    // Somebody else's document reads as absent, so its existence is not disclosed.
+    if (!current || current.advisorId !== user.id) {
+      throw new NotFoundException(SKILL_PROOF_MESSAGES.notFound);
+    }
+    const row = await this.repository.withdraw(user.id, proofId);
+    if (!row) {
+      throw new ConflictException(SKILL_PROOF_MESSAGES.cannotWithdraw);
+    }
+    return new OwnSkillProofResponseDto(row);
+  }
+
   approve(admin: SessionUser, proofId: string): Promise<SkillProofResponseDto> {
     return this.review(proofId, {
       reviewStatus: 'APPROVED',
@@ -212,7 +232,12 @@ export class SkillProofsService {
    * the review.
    */
   private async notifyReviewed(proof: SkillProofResponseDto): Promise<void> {
-    if (proof.reviewStatus === 'PENDING') return;
+    if (
+      proof.reviewStatus !== 'APPROVED' &&
+      proof.reviewStatus !== 'REJECTED'
+    ) {
+      return;
+    }
     const title = SKILL_PROOF_DECIDED_TITLES[proof.reviewStatus];
     const content = proof.rejectionReason
       ? `${proof.skillName} · ${proof.rejectionReason}`
@@ -237,15 +262,20 @@ export class SkillProofsService {
 
   /**
    * `PENDING` is the only status a review is accepted from, so a document that exists
-   * and refused one has already been reviewed — there is no third case to distinguish.
+   * and refused one was either withdrawn by its owner or already reviewed.
    */
   private async refusal(
     proofId: string,
   ): Promise<ConflictException | NotFoundException> {
     const current = await this.repository.findById(proofId);
-    return current
-      ? new ConflictException(SKILL_PROOF_MESSAGES.alreadyReviewed)
-      : new NotFoundException(SKILL_PROOF_MESSAGES.notFound);
+    if (!current) {
+      return new NotFoundException(SKILL_PROOF_MESSAGES.notFound);
+    }
+    return new ConflictException(
+      current.reviewStatus === 'WITHDRAWN'
+        ? SKILL_PROOF_MESSAGES.withdrawnByAdvisor
+        : SKILL_PROOF_MESSAGES.alreadyReviewed,
+    );
   }
 
   private validateUpload(

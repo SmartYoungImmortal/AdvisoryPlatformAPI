@@ -508,6 +508,14 @@ the only verification (docs/ER.README.md). Thai file names are stored as sent.
 
 `400` bad file or unknown `skillId` · `404` not applied · `503` storage unavailable.
 
+### `POST /api/v1/advisors/me/skill-proofs/:proofId/withdraw` — `Advisee` (own application)
+
+Takes a document back; its status becomes `WITHDRAWN`. A `PENDING` one leaves the queue, and
+the skill claim goes with it when no other pending or approved document backs it. Withdrawing an
+`APPROVED` one removes the skill from the profile and withdraws every live document for it.
+Errors: `404` not found or not yours, `409` already rejected or withdrawn. An admin deciding a
+withdrawn document gets `409`.
+
 ### `GET /api/v1/advisors/me/skill-proofs` — `Advisee` (own application)
 
 The caller's proof documents and their outcomes, paginated. An empty page, never a 404.
