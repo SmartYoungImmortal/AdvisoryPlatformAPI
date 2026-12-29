@@ -39,6 +39,7 @@ import {
   AdvisorBookingResponseDto,
 } from './dtos/advisor-booking-response.dto';
 import { AdvisorBookingDetailResponseDto } from './dtos/advisor-booking-detail-response.dto';
+import { AdviseeBookingResponseDto } from './dtos/advisee-booking-response.dto';
 import { BookingResponseDto } from './dtos/booking-response.dto';
 import { CreateBookingDto } from './dtos/create-booking.dto';
 import { MeetingResponseDto } from './dtos/meeting-response.dto';
@@ -51,7 +52,7 @@ import { RescheduleBookingDto } from './dtos/reschedule-booking.dto';
 type Appointment = InferSelectModel<typeof serviceAppointments>;
 type NewAppointment = InferInsertModel<typeof serviceAppointments>;
 
-/** How long a presigned avatar or service photograph on the Advisor's desk stays readable. */
+/** How long a presigned avatar or service photograph on a booking stays readable. */
 const BOOKING_PICTURE_URL_EXPIRY_SECONDS = 60 * 60;
 type AppointmentUpdate = Parameters<BookingsRepository['transition']>[2];
 
@@ -159,16 +160,26 @@ export class BookingsService {
     );
   }
 
-  findMine(
+  async findMine(
     user: SessionUser,
     page: OffsetPaginationDto,
-  ): Promise<PaginatedResult<BookingResponseDto>> {
-    return paginateQuery(
+  ): Promise<PaginatedResult<AdviseeBookingResponseDto>> {
+    const result = await paginateQuery(
       page,
       (options) => this.repository.findManyForAdvisee(user.id, options),
       () => this.repository.countForAdvisee(user.id),
-      (item) => new BookingResponseDto(item),
+      (item) => item,
     );
+    const items = await Promise.all(
+      result.items.map(
+        async (item) =>
+          new AdviseeBookingResponseDto(
+            item,
+            await this.pictureUrl(item.serviceImageKey),
+          ),
+      ),
+    );
+    return { ...result, items };
   }
 
   async findAdvisorMine(

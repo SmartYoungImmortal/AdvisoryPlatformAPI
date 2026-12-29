@@ -24,6 +24,7 @@ import type { PaginatedResult } from '@/common/pagination/offset-pagination.dto'
 import type { SessionUser } from '@/modules/auth/auth.config';
 import { BOOKING_MESSAGES } from './bookings.constants';
 import { BookingsService } from './bookings.service';
+import { AdviseeBookingResponseDto } from './dtos/advisee-booking-response.dto';
 import { BookingResponseDto } from './dtos/booking-response.dto';
 import { CreateBookingDto } from './dtos/create-booking.dto';
 import { MeetingResponseDto } from './dtos/meeting-response.dto';
@@ -47,11 +48,11 @@ export class BookingsController {
     return this.bookings.create(user, dto);
   }
   @Get('me')
-  @ApiGetPaginated(BookingResponseDto, { name: 'Booking' })
+  @ApiGetPaginated(AdviseeBookingResponseDto, { name: 'Booking' })
   findMine(
     @CurrentUser() user: SessionUser,
     @Query() query: OffsetPaginationDto,
-  ): Promise<PaginatedResult<BookingResponseDto>> {
+  ): Promise<PaginatedResult<AdviseeBookingResponseDto>> {
     return this.bookings.findMine(user, query);
   }
   @Get(':bookingId')

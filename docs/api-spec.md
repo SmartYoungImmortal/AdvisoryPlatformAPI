@@ -740,7 +740,10 @@ The implemented scheduling contract uses these routes, all under the standard re
   `bookings.repository.integration-spec.ts`.
 - `GET /api/v1/bookings/me` and `GET /api/v1/advisors/me/bookings` return the respective
   paginated participant views. Advisor pagination validates and transforms `page`/`limit`
-  as numbers (defaults 1/20); invalid values return `400`.
+  as numbers (defaults 1/20); invalid values return `400`. Each item of both carries
+  `serviceName` and `serviceImageUrl` (the first photograph, or null), whether or not the service
+  is still published. A service with a booking cannot be deleted (`409`), so the name is always
+  there.
 - `GET /api/v1/advisors/me/bookings/:bookingId` returns an advisor-only detail projection:
   the participant-facing names and appointment fields plus `chatRoomId` and
   `latestScreeningRequestId`, both nullable. Only the owning advisor can read it;

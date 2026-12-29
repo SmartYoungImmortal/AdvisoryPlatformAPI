@@ -29,6 +29,15 @@ import type { AppointmentState } from './booking-states';
 
 type Appointment = InferSelectModel<typeof serviceAppointments>;
 /**
+ * A booking as the Advisee's own list returns it, with the name and first
+ * photograph of the service booked. The public catalogue lists published
+ * services only, so it cannot name one that was hidden since.
+ */
+export type AdviseeAppointment = Appointment & {
+  serviceName: string;
+  serviceImageKey: string | null;
+};
+/**
  * A booking as the Advisor's own list returns it. The two keys are stored as
  * they are (an absolute URL, or a storage key the service presigns): the
  * Advisee's avatar, and the service's first photograph in carousel order.
@@ -204,14 +213,30 @@ export class BookingsRepository extends EntityRepository<
     );
   }
 
+  /**
+   * The Advisee's bookings with what was booked, published or not. The join drops
+   * nothing: a service with a booking cannot be deleted.
+   */
   async findManyForAdvisee(
     adviseeId: string,
     options: { limit: number; offset: number },
-  ): Promise<Appointment[]> {
-    return this.findManyByParticipant(
-      eq(serviceAppointments.adviseeId, adviseeId),
-      options,
-    );
+  ): Promise<AdviseeAppointment[]> {
+    const rows = await this.db
+      .select({
+        appointment: serviceAppointments,
+        serviceName: serviceName(),
+        serviceImageKey: sql<string | null>`(${this.firstServiceImage()})`,
+      })
+      .from(serviceAppointments)
+      .innerJoin(services, eq(services.id, serviceAppointments.serviceId))
+      .where(eq(serviceAppointments.adviseeId, adviseeId))
+      .orderBy(serviceAppointments.startTime)
+      .limit(options.limit)
+      .offset(options.offset);
+    return rows.map(({ appointment, ...service }) => ({
+      ...appointment,
+      ...service,
+    }));
   }
 
   async countForAdvisee(adviseeId: string): Promise<number> {
@@ -322,19 +347,6 @@ export class BookingsRepository extends EntityRepository<
     return this.countByParticipant(
       eq(serviceAppointments.advisorId, advisorId),
     );
-  }
-
-  private findManyByParticipant(
-    where: SQL,
-    options: { limit: number; offset: number },
-  ): Promise<Appointment[]> {
-    return this.db
-      .select()
-      .from(serviceAppointments)
-      .where(where)
-      .orderBy(serviceAppointments.startTime)
-      .limit(options.limit)
-      .offset(options.offset);
   }
 
   private countByParticipant(where: SQL): Promise<number> {

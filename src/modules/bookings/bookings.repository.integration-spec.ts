@@ -86,6 +86,41 @@ describe('BookingsRepository concurrency (integration)', () => {
     await pool.end();
   });
 
+  it('names a booked service after it is hidden, and refuses to delete it', async () => {
+    await repository.create({
+      serviceId,
+      advisorId,
+      adviseeId: firstAdviseeId,
+      startTime: new Date('2026-10-12T07:00:00.000Z'),
+      endTime: new Date('2026-10-12T08:00:00.000Z'),
+      unavailableUntil: new Date('2026-10-12T08:30:00.000Z'),
+    });
+    const mine = () =>
+      repository.findManyForAdvisee(firstAdviseeId, { limit: 20, offset: 0 });
+    const booked: unknown = expect.objectContaining({
+      serviceName: 'Concurrency test service',
+      serviceImageKey: null,
+    });
+
+    expect(await mine()).toContainEqual(booked);
+
+    await db
+      .update(services)
+      .set({ isPublished: false })
+      .where(eq(services.id, serviceId));
+    expect(await mine()).toContainEqual(booked);
+
+    await expect(
+      db.delete(services).where(eq(services.id, serviceId)),
+    ).rejects.toThrow();
+    expect(await mine()).toContainEqual(booked);
+
+    await db
+      .update(services)
+      .set({ isPublished: true })
+      .where(eq(services.id, serviceId));
+  });
+
   it('allows exactly one of two simultaneous inserts for the same Advisor time', async () => {
     const startTime = new Date('2026-10-05T07:00:00.000Z');
     const endTime = new Date('2026-10-05T08:00:00.000Z');
