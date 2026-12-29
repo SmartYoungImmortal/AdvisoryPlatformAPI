@@ -2,6 +2,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import type { InferSelectModel } from 'drizzle-orm';
 import { encodeKeysetCursor } from '@/common/pagination/cursor-pagination.dto';
 import type { chatMembers, chatMessages } from '@/database/schema';
+import type { OffPlatformScanner } from '@/modules/safety/off-platform-scanner.service';
 import type { ChatRepository } from './chat.repository';
 import { ChatService } from './chat.service';
 import { ChatMessageQueryDto, ChatQueryDto } from './dtos/chat-query.dto';
@@ -49,7 +50,10 @@ describe('ChatService', () => {
     >
   >;
 
+  const scan = jest.fn();
+
   beforeEach(() => {
+    scan.mockReset();
     repository = {
       findMembership: jest.fn(),
       findRoomsForMember: jest.fn(),
@@ -60,7 +64,10 @@ describe('ChatService', () => {
       setMutedForMember: jest.fn(),
       findRoomForMember: jest.fn(),
     };
-    service = new ChatService(repository as unknown as ChatRepository);
+    service = new ChatService(
+      repository as unknown as ChatRepository,
+      { scan } as unknown as OffPlatformScanner,
+    );
   });
 
   it('returns only the current member rooms with unread counts', async () => {
@@ -183,6 +190,25 @@ describe('ChatService', () => {
     await expect(
       service.sendMessage(memberId, roomId, 'No access'),
     ).rejects.toThrow(NotFoundException);
+  });
+
+  it('scans a saved message without waiting for the scan', async () => {
+    scan.mockReturnValue(new Promise<void>(() => undefined));
+    repository.createMessageForMember.mockResolvedValueOnce(message());
+
+    await expect(
+      service.sendMessage(memberId, roomId, 'Hello'),
+    ).resolves.toEqual(expect.objectContaining({ id: messageId }));
+    expect(scan).toHaveBeenCalledWith(messageId, 'Hello');
+  });
+
+  it('scans nothing when the message was not saved', async () => {
+    repository.createMessageForMember.mockResolvedValueOnce(undefined);
+
+    await expect(
+      service.sendMessage(memberId, roomId, '089-123-4567'),
+    ).rejects.toThrow(NotFoundException);
+    expect(scan).not.toHaveBeenCalled();
   });
 
   it('marks through a room message and rejects an unknown message', async () => {
